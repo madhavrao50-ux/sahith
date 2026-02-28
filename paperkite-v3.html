@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PaperKite — NSE Paper Trading</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#f5f5f5; --white:#fff; --border:#e8e8e8; --border2:#d4d4d4;
+  --text:#1a1a1a; --muted:#7c7c7c; --muted2:#b0b0b0;
+  --up:#26a69a; --down:#ef5350; --blue:#387ed1;
+  --kite-red:#e84141; --surface:#f9f9f9; --hover:#f0f0f0;
+  --selected:#eaf3fb; --sidebar-w:280px; --topbar-h:36px;
+  --orange:#f57c00;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:'IBM Plex Sans',sans-serif; font-size:13px; height:100vh; overflow:hidden; display:flex; flex-direction:column; }
+
+/* ── TOP BAR ── */
+.topbar { height:var(--topbar-h); background:var(--white); border-bottom:1px solid var(--border); display:flex; align-items:center; padding:0 14px; gap:16px; flex-shrink:0; z-index:100; }
+.topbar-indices { display:flex; gap:18px; font-family:'IBM Plex Mono',monospace; font-size:11.5px; }
+.idx-item { display:flex; gap:5px; align-items:center; }
+.idx-name { color:var(--muted); font-weight:500; }
+.up { color:var(--up); } .down { color:var(--down); }
+.data-pills { margin-left:auto; display:flex; gap:6px; align-items:center; }
+.pill { font-size:10.5px; padding:2px 8px; border-radius:3px; font-family:'IBM Plex Mono',monospace; }
+.pill-live { background:rgba(38,166,154,0.1); color:var(--up); display:flex; align-items:center; gap:4px; }
+.pill-warn { background:rgba(245,124,0,0.1); color:var(--orange); }
+.pill-err  { background:rgba(239,83,80,0.1); color:var(--down); }
+.live-dot { width:5px; height:5px; border-radius:50%; background:var(--up); animation:pulse 1.5s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.mkt-status { font-size:11px; color:var(--muted); font-family:'IBM Plex Mono',monospace; }
+.refresh-btn { background:none; border:1px solid var(--border); color:var(--muted); padding:2px 10px; border-radius:3px; cursor:pointer; font-size:11px; font-family:'IBM Plex Sans',sans-serif; }
+.refresh-btn:hover { background:var(--hover); }
+.refresh-btn:disabled { opacity:0.4; cursor:not-allowed; }
+
+/* ── LAYOUT ── */
+.layout { display:flex; flex:1; overflow:hidden; }
+
+/* ── WATCHLIST ── */
+.watchlist { width:var(--sidebar-w); background:var(--white); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; }
+.wl-header { padding:8px 12px; border-bottom:1px solid var(--border); }
+.wl-tabs { display:flex; gap:2px; margin-bottom:8px; }
+.wl-tab { padding:3px 9px; border:none; border-radius:3px; background:none; font-family:'IBM Plex Sans',sans-serif; font-size:11px; color:var(--muted); cursor:pointer; }
+.wl-tab.active { background:var(--kite-red); color:white; }
+.wl-search { display:flex; align-items:center; background:var(--surface); border:1px solid var(--border); border-radius:4px; padding:5px 8px; gap:6px; }
+.wl-search input { border:none; background:none; outline:none; font-family:'IBM Plex Sans',sans-serif; font-size:12px; width:100%; color:var(--text); }
+.wl-search input::placeholder { color:var(--muted2); }
+.wl-list { overflow-y:auto; flex:1; }
+.wl-item { display:flex; align-items:center; padding:0 12px; height:46px; border-bottom:1px solid rgba(0,0,0,0.04); cursor:pointer; position:relative; transition:background 0.1s; }
+.wl-item:hover { background:var(--hover); }
+.wl-item.active { background:var(--selected); }
+.wl-left { flex:1; }
+.wl-ticker { font-weight:500; font-size:12.5px; display:block; }
+.wl-sub { font-size:10px; color:var(--muted2); font-family:'IBM Plex Mono',monospace; }
+.wl-right { text-align:right; font-family:'IBM Plex Mono',monospace; }
+.wl-price { font-size:12.5px; font-weight:500; }
+.wl-chg { font-size:10px; }
+.wl-actions { position:absolute; right:0; top:0; bottom:0; display:none; align-items:center; background:linear-gradient(90deg,transparent,var(--hover) 30%); padding:0 8px 0 24px; gap:4px; }
+.wl-item:hover .wl-actions { display:flex; }
+.wl-item.active .wl-actions { background:linear-gradient(90deg,transparent,var(--selected) 30%); }
+.wab { padding:3px 8px; border-radius:3px; border:none; font-family:'IBM Plex Sans',sans-serif; font-size:11px; font-weight:500; cursor:pointer; }
+.wab-b { background:var(--up); color:white; }
+.wab-s { background:var(--down); color:white; }
+
+/* price flash */
+@keyframes fup { 0%{background:rgba(38,166,154,0.2)} 100%{background:transparent} }
+@keyframes fdn { 0%{background:rgba(239,83,80,0.2)} 100%{background:transparent} }
+.flash-up { animation:fup 0.8s ease; }
+.flash-down { animation:fdn 0.8s ease; }
+
+/* ── MAIN ── */
+.main-content { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+.navbar { height:44px; background:var(--white); border-bottom:1px solid var(--border); display:flex; align-items:center; padding:0 20px; flex-shrink:0; }
+.logo-kite { display:flex; align-items:center; gap:6px; margin-right:24px; }
+.logo-icon { width:22px; height:22px; background:var(--kite-red); clip-path:polygon(50% 0%,100% 100%,0% 100%); }
+.logo-text { font-size:15px; font-weight:600; color:var(--kite-red); letter-spacing:-0.3px; }
+.nav-links { display:flex; }
+.nav-link { padding:0 13px; height:44px; display:flex; align-items:center; border:none; background:none; font-family:'IBM Plex Sans',sans-serif; font-size:13px; color:var(--muted); cursor:pointer; position:relative; }
+.nav-link:hover { color:var(--text); }
+.nav-link.active { color:var(--kite-red); font-weight:500; }
+.nav-link.active::after { content:''; position:absolute; bottom:0; left:13px; right:13px; height:2px; background:var(--kite-red); border-radius:1px; }
+.nav-right { margin-left:auto; display:flex; align-items:center; gap:14px; font-size:12px; color:var(--muted); }
+
+/* ── PAGES ── */
+.page { display:none; flex:1; overflow:auto; }
+.page.active { display:block; animation:fadeIn 0.18s ease; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(3px)} to{opacity:1;transform:translateY(0)} }
+
+/* API SETUP BANNER */
+.api-banner {
+  margin:16px 20px 0;
+  background:linear-gradient(135deg,#fff8e1,#fff3e0);
+  border:1px solid #ffe0b2;
+  border-left:4px solid var(--orange);
+  border-radius:6px; padding:14px 18px;
+}
+.api-banner-title { font-weight:600; font-size:13px; color:#e65100; margin-bottom:6px; }
+.api-banner-body { font-size:12px; color:#5d4037; line-height:1.7; }
+.api-options { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-top:12px; }
+.api-opt { background:white; border:1px solid #ffe0b2; border-radius:5px; padding:10px 12px; }
+.api-opt-name { font-weight:600; font-size:12px; color:var(--text); }
+.api-opt-free { font-size:10.5px; font-family:'IBM Plex Mono',monospace; }
+.api-opt-desc { font-size:11px; color:var(--muted); margin-top:3px; line-height:1.5; }
+.free-tag { color:var(--up); font-weight:600; }
+.paid-tag { color:var(--down); }
+.api-key-row { display:flex; gap:8px; margin-top:10px; align-items:center; }
+.api-key-input { flex:1; padding:7px 10px; border:1px solid var(--border2); border-radius:4px; font-family:'IBM Plex Mono',monospace; font-size:12px; outline:none; }
+.api-key-input:focus { border-color:var(--blue); }
+.api-key-btn { padding:7px 14px; border-radius:4px; background:var(--blue); color:white; border:none; cursor:pointer; font-size:12px; font-family:'IBM Plex Sans',sans-serif; font-weight:500; }
+.sim-mode-btn { padding:7px 14px; border-radius:4px; background:var(--surface); color:var(--muted); border:1px solid var(--border); cursor:pointer; font-size:12px; font-family:'IBM Plex Sans',sans-serif; }
+
+/* DASHBOARD */
+.dashboard-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:16px 20px; max-width:900px; }
+.dash-greeting { grid-column:1/-1; font-size:18px; font-weight:300; }
+.dash-card { background:var(--white); border:1px solid var(--border); border-radius:6px; }
+.dash-card-header { padding:11px 16px 9px; display:flex; align-items:center; gap:7px; border-bottom:1px solid var(--border); }
+.dash-card-title { font-size:13px; font-weight:500; color:var(--muted); }
+.dash-card-body { padding:14px 16px; }
+.dash-big-val { font-size:24px; font-weight:300; font-family:'IBM Plex Mono',monospace; color:var(--up); margin-bottom:4px; }
+.dash-row { display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); margin-top:5px; font-family:'IBM Plex Mono',monospace; }
+.dash-row-val { color:var(--text); font-weight:500; }
+.dash-pnl-val { font-size:20px; font-weight:500; font-family:'IBM Plex Mono',monospace; margin-bottom:2px; }
+.hm-row { display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid var(--border); font-size:12px; }
+.hm-row:last-child { border:none; }
+
+/* TABLES */
+.page-inner { padding:16px 20px; }
+.page-title { font-size:16px; font-weight:500; margin-bottom:14px; display:flex; align-items:center; gap:10px; }
+.data-source-note { font-size:11px; color:var(--muted); background:var(--surface); border:1px solid var(--border); padding:2px 8px; border-radius:3px; font-family:'IBM Plex Mono',monospace; font-weight:400; }
+.summary-bar { display:flex; gap:16px; background:var(--white); border:1px solid var(--border); border-radius:6px; padding:12px 18px; margin-bottom:14px; }
+.sum-item { display:flex; flex-direction:column; gap:2px; }
+.sum-label { font-size:10.5px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
+.sum-val { font-size:15px; font-weight:500; font-family:'IBM Plex Mono',monospace; }
+.sum-div { width:1px; background:var(--border); }
+.ord-tabs { display:flex; margin-bottom:12px; }
+.ord-tab { padding:4px 13px; border:1px solid var(--border); background:var(--white); cursor:pointer; font-family:'IBM Plex Sans',sans-serif; font-size:12px; color:var(--muted); }
+.ord-tab:first-child { border-radius:4px 0 0 4px; }
+.ord-tab:last-child { border-radius:0 4px 4px 0; }
+.ord-tab.active { background:var(--kite-red); color:white; border-color:var(--kite-red); }
+.data-table { width:100%; border-collapse:collapse; background:var(--white); border:1px solid var(--border); border-radius:6px; overflow:hidden; }
+.data-table th { padding:8px 14px; text-align:left; font-size:10.5px; font-weight:500; color:var(--muted); background:var(--surface); border-bottom:1px solid var(--border); text-transform:uppercase; letter-spacing:0.04em; }
+.data-table td { padding:9px 14px; font-size:12.5px; border-bottom:1px solid rgba(0,0,0,0.04); font-family:'IBM Plex Mono',monospace; }
+.data-table tr:last-child td { border:none; }
+.data-table tr:hover td { background:var(--hover); }
+.badge { padding:2px 7px; border-radius:3px; font-size:10.5px; font-weight:500; }
+.badge-buy { background:rgba(38,166,154,0.1); color:var(--up); }
+.badge-sell { background:rgba(239,83,80,0.1); color:var(--down); }
+.badge-done { background:rgba(56,126,209,0.1); color:var(--blue); }
+.empty-state { text-align:center; padding:50px 20px; color:var(--muted); background:var(--white); border:1px solid var(--border); border-radius:6px; }
+.empty-icon { font-size:28px; margin-bottom:8px; opacity:0.3; }
+
+/* ORDER WINDOW */
+.ow-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.1); z-index:500; display:none; align-items:flex-end; }
+.ow-overlay.open { display:flex; }
+.ow-win { background:var(--white); border:1px solid var(--border); border-radius:8px 8px 0 0; width:420px; margin-left:var(--sidebar-w); box-shadow:0 -4px 20px rgba(0,0,0,0.1); animation:slideUp 0.18s ease; }
+@keyframes slideUp { from{transform:translateY(14px);opacity:0} to{transform:translateY(0);opacity:1} }
+.ow-header { padding:11px 14px 9px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; }
+.ow-tabs { display:flex; }
+.ow-tab { padding:5px 16px; border:1px solid var(--border); background:none; cursor:pointer; font-size:13px; font-weight:500; font-family:'IBM Plex Sans',sans-serif; }
+.ow-tab:first-child { border-radius:4px 0 0 4px; }
+.ow-tab:last-child { border-radius:0 4px 4px 0; }
+.ow-tab.buy.active { background:var(--up); color:white; border-color:var(--up); }
+.ow-tab.sell.active { background:var(--down); color:white; border-color:var(--down); }
+.ow-name { font-weight:600; font-size:13px; }
+.ow-meta { font-size:11px; color:var(--muted); }
+.ow-close { margin-left:auto; border:none; background:none; cursor:pointer; color:var(--muted); font-size:18px; }
+.ow-body { padding:14px; }
+.ow-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px; }
+.ow-grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:10px; }
+.ow-lbl { font-size:10.5px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:4px; }
+.ow-sel, .ow-inp { width:100%; padding:7px 9px; border:1px solid var(--border2); border-radius:4px; background:white; color:var(--text); font-family:'IBM Plex Sans',sans-serif; font-size:13px; outline:none; }
+.ow-sel:focus, .ow-inp:focus { border-color:var(--blue); }
+.ow-info { background:var(--surface); border:1px solid var(--border); border-radius:4px; padding:9px 12px; margin-bottom:10px; display:flex; justify-content:space-between; font-size:11.5px; }
+.ow-info-lbl { color:var(--muted); }
+.ow-info-val { font-family:'IBM Plex Mono',monospace; font-weight:500; }
+.ow-footer { display:flex; gap:8px; align-items:center; }
+.ow-submit { flex:1; padding:9px; border-radius:4px; border:none; font-family:'IBM Plex Sans',sans-serif; font-size:13px; font-weight:500; cursor:pointer; }
+.ow-submit.buy { background:var(--up); color:white; }
+.ow-submit.sell { background:var(--down); color:white; }
+.ow-cancel { padding:9px 14px; border-radius:4px; border:1px solid var(--border); background:white; cursor:pointer; font-size:13px; color:var(--muted); font-family:'IBM Plex Sans',sans-serif; }
+.ow-ltp { font-size:11px; color:var(--muted); margin-left:auto; font-family:'IBM Plex Mono',monospace; }
+
+/* FUNDS */
+.funds-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; max-width:680px; }
+.fund-card { background:var(--white); border:1px solid var(--border); border-radius:6px; padding:18px; }
+.fund-card-title { font-size:12px; font-weight:500; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:12px; }
+.fund-row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border); font-size:12.5px; }
+.fund-row:last-child { border:none; }
+.fund-row-lbl { color:var(--muted); }
+.fund-row-val { font-family:'IBM Plex Mono',monospace; font-weight:500; }
+.add-btn { width:100%; margin-top:10px; padding:8px; border-radius:4px; background:var(--blue); color:white; border:none; font-family:'IBM Plex Sans',sans-serif; font-size:13px; font-weight:500; cursor:pointer; }
+
+/* NOTIF */
+.notif-wrap { position:fixed; top:40px; right:14px; z-index:600; display:flex; flex-direction:column; gap:6px; }
+.notif { background:white; border:1px solid var(--border); border-radius:5px; padding:10px 14px; min-width:260px; box-shadow:0 4px 14px rgba(0,0,0,0.1); font-size:12px; line-height:1.5; transform:translateX(280px); opacity:0; transition:all 0.28s cubic-bezier(0.34,1.2,0.64,1); border-left:3px solid var(--up); }
+.notif.show { transform:translateX(0); opacity:1; }
+.notif.err { border-left-color:var(--down); }
+.notif.warn { border-left-color:var(--orange); }
+.notif-title { font-weight:600; font-size:12.5px; margin-bottom:2px; }
+
+::-webkit-scrollbar { width:4px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--border2); border-radius:4px; }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="topbar-indices">
+    <div class="idx-item"><span class="idx-name">NIFTY 50</span><span id="t-nifty" class="up" style="font-weight:500">—</span><span id="tc-nifty" style="font-size:10.5px">—</span></div>
+    <div class="idx-item"><span class="idx-name">SENSEX</span><span id="t-sensex" class="up" style="font-weight:500">—</span><span id="tc-sensex" style="font-size:10.5px">—</span></div>
+    <div class="idx-item"><span class="idx-name">BANK NIFTY</span><span id="t-bank" style="font-weight:500">—</span><span id="tc-bank" style="font-size:10.5px">—</span></div>
+  </div>
+  <div class="data-pills">
+    <span class="pill pill-live" id="statusPill"><span class="live-dot"></span><span id="statusText">Connecting...</span></span>
+    <span class="pill pill-warn" id="delayPill">SIM MODE</span>
+    <span class="mkt-status" id="mktTxt">Checking market...</span>
+    <span class="last-upd" id="lastUpd" style="font-size:10.5px;color:var(--muted2);font-family:'IBM Plex Mono',monospace;"></span>
+    <button class="refresh-btn" id="refBtn" onclick="doRefresh()">↻ Refresh</button>
+  </div>
+</div>
+
+<div class="layout">
+<!-- WATCHLIST -->
+<div class="watchlist">
+  <div class="wl-header">
+    <div class="wl-tabs">
+      <button class="wl-tab active" onclick="setWlCat('nse',this)">NSE</button>
+      <button class="wl-tab" onclick="setWlCat('bank',this)">Bank</button>
+      <button class="wl-tab" onclick="setWlCat('it',this)">IT</button>
+    </div>
+    <div class="wl-search">
+      <span style="color:var(--muted2);font-size:12px;">🔍</span>
+      <input type="text" id="wlSearch" placeholder="Search NSE stocks..." oninput="renderWL(this.value)">
+    </div>
+  </div>
+  <div class="wl-list" id="wlEl"></div>
+</div>
+
+<!-- MAIN -->
+<div class="main-content">
+  <div class="navbar">
+    <div class="logo-kite"><div class="logo-icon"></div><span class="logo-text">PaperKite</span></div>
+    <div class="nav-links">
+      <button class="nav-link active" onclick="goPage('dashboard',this)">Dashboard</button>
+      <button class="nav-link" onclick="goPage('orders',this)">Orders</button>
+      <button class="nav-link" onclick="goPage('holdings',this)">Holdings</button>
+      <button class="nav-link" onclick="goPage('positions',this)">Positions</button>
+      <button class="nav-link" onclick="goPage('funds',this)">Funds</button>
+      <button class="nav-link" onclick="goPage('setup',this)" style="color:var(--orange);">⚙ Live Data</button>
+    </div>
+    <div class="nav-right">
+      <span>Hi, <strong>Trader</strong></span>
+      <span>Equity: <strong id="navCash" style="font-family:'IBM Plex Mono',monospace;">₹5,00,000</strong></span>
+    </div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div class="page active" id="page-dashboard">
+    <div class="dashboard-grid">
+      <div class="dash-greeting">Hi, <strong>Trader</strong> 👋</div>
+      <div class="dash-card">
+        <div class="dash-card-header"><span>◯</span><span class="dash-card-title">Equity</span></div>
+        <div class="dash-card-body">
+          <div class="dash-big-val" id="dEquity">₹5,00,000</div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Margin available</div>
+          <div class="dash-row"><span>Margins used</span><span class="dash-row-val" id="dUsed">₹0</span></div>
+          <div class="dash-row"><span>Opening balance</span><span class="dash-row-val">₹5,00,000</span></div>
+        </div>
+      </div>
+      <div class="dash-card">
+        <div class="dash-card-header"><span>📈</span><span class="dash-card-title">P&amp;L</span></div>
+        <div class="dash-card-body">
+          <div class="dash-pnl-val" id="dPnl" style="color:var(--up)">₹0.00</div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Realised + Unrealised</div>
+          <div class="dash-row"><span>Realised</span><span class="dash-row-val" id="dReal">₹0</span></div>
+          <div class="dash-row"><span>Unrealised</span><span class="dash-row-val" id="dUnreal">₹0</span></div>
+          <div class="dash-row"><span>Trades</span><span class="dash-row-val" id="dTrades">0</span></div>
+        </div>
+      </div>
+      <div class="dash-card" style="grid-column:1/-1;">
+        <div class="dash-card-header"><span>🏦</span><span class="dash-card-title">Holdings (<span id="dHoldCount">0</span>)</span></div>
+        <div class="dash-card-body">
+          <div id="dHoldMini"><div style="font-size:12px;color:var(--muted);text-align:center;padding:14px 0;">No holdings. Buy stocks to see them here.</div></div>
+          <div class="dash-row" style="margin-top:8px;"><span>Current value</span><span class="dash-row-val" id="dCurrVal">₹0</span></div>
+          <div class="dash-row"><span>Investment</span><span class="dash-row-val" id="dInv">₹0</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ORDERS -->
+  <div class="page" id="page-orders">
+    <div class="page-inner">
+      <div class="page-title">Orders <span class="data-source-note" id="ordDataNote">—</span></div>
+      <div class="ord-tabs">
+        <button class="ord-tab active" onclick="setOrdFilter('all',this)">All</button>
+        <button class="ord-tab" onclick="setOrdFilter('buy',this)">Buys</button>
+        <button class="ord-tab" onclick="setOrdFilter('sell',this)">Sells</button>
+      </div>
+      <div id="ordTableWrap"></div>
+    </div>
+  </div>
+
+  <!-- HOLDINGS -->
+  <div class="page" id="page-holdings">
+    <div class="page-inner">
+      <div class="page-title">Holdings <span class="data-source-note" id="holdDataNote">—</span></div>
+      <div class="summary-bar">
+        <div class="sum-item"><div class="sum-label">Current Value</div><div class="sum-val" id="hCurrVal">₹0</div></div>
+        <div class="sum-div"></div>
+        <div class="sum-item"><div class="sum-label">Invested</div><div class="sum-val" id="hInv">₹0</div></div>
+        <div class="sum-div"></div>
+        <div class="sum-item"><div class="sum-label">P&amp;L</div><div class="sum-val" id="hPnl">₹0</div></div>
+        <div class="sum-div"></div>
+        <div class="sum-item"><div class="sum-label">P&amp;L %</div><div class="sum-val" id="hPct">0.00%</div></div>
+      </div>
+      <div id="holdTableWrap"></div>
+    </div>
+  </div>
+
+  <!-- POSITIONS -->
+  <div class="page" id="page-positions">
+    <div class="page-inner">
+      <div class="page-title">Positions</div>
+      <div class="summary-bar">
+        <div class="sum-item"><div class="sum-label">Day P&amp;L</div><div class="sum-val" id="posPnl">₹0</div></div>
+        <div class="sum-div"></div>
+        <div class="sum-item"><div class="sum-label">Open</div><div class="sum-val" id="posOpen">0</div></div>
+      </div>
+      <div id="posTableWrap"></div>
+    </div>
+  </div>
+
+  <!-- FUNDS -->
+  <div class="page" id="page-funds">
+    <div class="page-inner">
+      <div class="page-title">Funds</div>
+      <div class="funds-grid">
+        <div class="fund-card">
+          <div class="fund-card-title">◯ Equity</div>
+          <div class="fund-row"><span class="fund-row-lbl">Available</span><span class="fund-row-val" id="fCash">₹5,00,000</span></div>
+          <div class="fund-row"><span class="fund-row-lbl">Margins used</span><span class="fund-row-val" id="fUsed">₹0</span></div>
+          <div class="fund-row"><span class="fund-row-lbl">Portfolio value</span><span class="fund-row-val" id="fPort">₹0</span></div>
+          <div class="fund-row"><span class="fund-row-lbl">Total P&amp;L</span><span class="fund-row-val" id="fPnl">₹0</span></div>
+          <button class="add-btn" onclick="addFunds()">+ Add Paper Funds</button>
+        </div>
+        <div class="fund-card">
+          <div class="fund-card-title">📡 Data Mode</div>
+          <div id="fundDataInfo" style="font-size:12px;color:var(--muted);line-height:1.8;">Loading...</div>
+          <button class="add-btn" style="background:var(--orange);margin-top:10px;" onclick="goPage('setup',document.querySelector('.nav-link:last-child'))">Configure Live Data →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE DATA SETUP PAGE -->
+  <div class="page" id="page-setup">
+    <div class="page-inner">
+      <div class="page-title">⚙ Live Data Setup</div>
+
+      <div style="background:white;border:1px solid var(--border);border-radius:6px;padding:20px;max-width:720px;margin-bottom:16px;">
+        <div style="font-size:14px;font-weight:600;margin-bottom:12px;">Why can't I get fully free live NSE data?</div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.9;">
+          <strong style="color:var(--text);">1. Google Finance</strong> — Has NO public API. GOOGLEFINANCE() only works in Google Sheets, not websites.<br>
+          <strong style="color:var(--text);">2. NSE Direct</strong> — Blocks all browser requests (CORS). Needs a paid server license for real-time data.<br>
+          <strong style="color:var(--text);">3. Yahoo Finance</strong> — Free but unreliable CORS proxies often fail or get blocked.<br>
+          <strong style="color:var(--text);">4. Real-time F&amp;O data</strong> — Regulated by SEBI. Legally requires a licensed data vendor or broker API.<br><br>
+          <strong style="color:var(--text);">✅ Best free option for you right now:</strong> Use a broker API (Upstox or ICICI Breeze) — free with a trading account.
+        </div>
+      </div>
+
+      <!-- Option Cards -->
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;max-width:900px;margin-bottom:20px;">
+
+        <div style="background:white;border:2px solid var(--up);border-radius:8px;padding:16px;">
+          <div style="font-size:13px;font-weight:700;color:var(--up);margin-bottom:4px;">🏆 Upstox API</div>
+          <div style="font-size:10.5px;background:rgba(38,166,154,0.1);color:var(--up);padding:2px 8px;border-radius:3px;display:inline-block;margin-bottom:8px;font-family:'IBM Plex Mono',monospace;">FREE WITH ACCOUNT</div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.7;">Real-time NSE prices<br>Free F&amp;O data<br>WebSocket support<br>Open Demat account → get API key free</div>
+          <a href="https://upstox.com/developer/api-documentation/" target="_blank" style="display:block;margin-top:10px;padding:6px;background:var(--up);color:white;text-align:center;border-radius:4px;font-size:12px;font-weight:500;text-decoration:none;">Get Upstox API →</a>
+        </div>
+
+        <div style="background:white;border:2px solid var(--blue);border-radius:8px;padding:16px;">
+          <div style="font-size:13px;font-weight:700;color:var(--blue);margin-bottom:4px;">🏦 ICICI Breeze</div>
+          <div style="font-size:10.5px;background:rgba(56,126,209,0.1);color:var(--blue);padding:2px 8px;border-radius:3px;display:inline-block;margin-bottom:8px;font-family:'IBM Plex Mono',monospace;">FREE WITH ACCOUNT</div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.7;">Real-time NSE data<br>F&amp;O option chain<br>WebSocket streaming<br>Need ICICI Direct account</div>
+          <a href="https://www.icicidirect.com/futures-and-options/api/breeze" target="_blank" style="display:block;margin-top:10px;padding:6px;background:var(--blue);color:white;text-align:center;border-radius:4px;font-size:12px;font-weight:500;text-decoration:none;">Get Breeze API →</a>
+        </div>
+
+        <div style="background:white;border:1px solid var(--border);border-radius:8px;padding:16px;">
+          <div style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:4px;">📊 Simulation Mode</div>
+          <div style="font-size:10.5px;background:rgba(245,124,0,0.1);color:var(--orange);padding:2px 8px;border-radius:3px;display:inline-block;margin-bottom:8px;font-family:'IBM Plex Mono',monospace;">FREE · NO SIGNUP</div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.7;">Realistic price simulation<br>Seeded from real base prices<br>Good for learning F&amp;O<br>No internet needed</div>
+          <button onclick="enableSimMode()" style="display:block;width:100%;margin-top:10px;padding:6px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:500;cursor:pointer;">Use Simulation →</button>
+        </div>
+      </div>
+
+      <!-- API Key Entry -->
+      <div style="background:white;border:1px solid var(--border);border-radius:6px;padding:18px;max-width:600px;">
+        <div style="font-size:13px;font-weight:600;margin-bottom:4px;">Connect Your Broker API</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">After getting your API key from Upstox or Breeze, paste it below. This stays only in your browser.</div>
+        <div style="margin-bottom:10px;">
+          <div class="ow-lbl" style="margin-bottom:5px;">Select Broker</div>
+          <select class="ow-sel" id="brokerSel" style="max-width:220px;">
+            <option value="upstox">Upstox</option>
+            <option value="breeze">ICICI Breeze</option>
+          </select>
+        </div>
+        <div style="margin-bottom:10px;">
+          <div class="ow-lbl" style="margin-bottom:5px;">API Key</div>
+          <input class="ow-inp api-key-input" id="apiKeyInp" type="password" placeholder="Paste your API key here..." style="max-width:420px;">
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <button onclick="saveApiKey()" style="padding:8px 18px;background:var(--blue);color:white;border:none;border-radius:4px;cursor:pointer;font-size:12px;font-weight:500;font-family:'IBM Plex Sans',sans-serif;">Save & Connect</button>
+          <button onclick="enableSimMode()" style="padding:8px 18px;background:var(--surface);color:var(--muted);border:1px solid var(--border);border-radius:4px;cursor:pointer;font-size:12px;font-family:'IBM Plex Sans',sans-serif;">Use Simulation Instead</button>
+        </div>
+        <div id="apiStatus" style="margin-top:10px;font-size:12px;"></div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- end main-content -->
+</div><!-- end layout -->
+
+<!-- ORDER WINDOW -->
+<div class="ow-overlay" id="owOverlay" onclick="if(event.target===this)closeOW()">
+  <div class="ow-win">
+    <div class="ow-header">
+      <div class="ow-tabs">
+        <button class="ow-tab buy active" id="owBuyTab" onclick="switchOW('buy')">Buy</button>
+        <button class="ow-tab sell" id="owSellTab" onclick="switchOW('sell')">Sell</button>
+      </div>
+      <div><div class="ow-name" id="owName">—</div><div class="ow-meta" id="owMeta">NSE</div></div>
+      <button class="ow-close" onclick="closeOW()">×</button>
+    </div>
+    <div class="ow-body">
+      <div class="ow-grid2">
+        <div><div class="ow-lbl">Order Type</div><select class="ow-sel" id="owType" onchange="updOW()"><option>Market</option><option>Limit</option><option>SL</option><option>SL-M</option></select></div>
+        <div><div class="ow-lbl">Product</div><select class="ow-sel" id="owProd"><option value="CNC">CNC (Delivery)</option><option value="MIS">MIS (Intraday)</option><option value="NRML">NRML (F&O)</option></select></div>
+      </div>
+      <div class="ow-grid3">
+        <div><div class="ow-lbl">Qty</div><input type="number" class="ow-inp" id="owQty" value="1" min="1" oninput="updOW()"></div>
+        <div><div class="ow-lbl">Price (₹)</div><input type="number" class="ow-inp" id="owPrice" step="0.05" oninput="updOW()"></div>
+        <div><div class="ow-lbl">Trigger</div><input type="number" class="ow-inp" id="owTrig" placeholder="—" step="0.05"></div>
+      </div>
+      <div class="ow-info">
+        <div><div class="ow-info-lbl">Total Cost</div><div class="ow-info-val" id="owCost">—</div></div>
+        <div><div class="ow-info-lbl">Available</div><div class="ow-info-val" id="owAvail">—</div></div>
+        <div><div class="ow-info-lbl">After Trade</div><div class="ow-info-val" id="owAfter">—</div></div>
+      </div>
+      <div class="ow-footer">
+        <button class="ow-submit buy" id="owBtn" onclick="submitOW()">Buy</button>
+        <button class="ow-cancel" onclick="closeOW()">Cancel</button>
+        <span class="ow-ltp" id="owLTP">LTP: —</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="notif-wrap" id="notifWrap"></div>
+
+<script>
+// ═══════════════════════════════════════════
+// STOCK UNIVERSE
+// ═══════════════════════════════════════════
+const UNIVERSE = {
+  nse: [
+    {t:'RELIANCE', n:'Reliance Industries', s:'Energy',   yf:'RELIANCE.NS', base:2890},
+    {t:'TCS',      n:'Tata Consultancy',    s:'IT',        yf:'TCS.NS',      base:4015},
+    {t:'HDFCBANK', n:'HDFC Bank',           s:'Banking',   yf:'HDFCBANK.NS', base:1543},
+    {t:'INFY',     n:'Infosys Ltd.',         s:'IT',        yf:'INFY.NS',     base:1758},
+    {t:'ICICIBANK',n:'ICICI Bank',           s:'Banking',   yf:'ICICIBANK.NS',base:1089},
+    {t:'SBIN',     n:'State Bank of India',  s:'Banking',   yf:'SBIN.NS',     base:795},
+    {t:'TATAMOTORS',n:'Tata Motors',         s:'Auto',      yf:'TATAMOTORS.NS',base:972},
+    {t:'WIPRO',    n:'Wipro Ltd.',           s:'IT',        yf:'WIPRO.NS',    base:462},
+    {t:'ITC',      n:'ITC Limited',          s:'FMCG',      yf:'ITC.NS',      base:445},
+    {t:'BHARTIARTL',n:'Bharti Airtel',       s:'Telecom',   yf:'BHARTIARTL.NS',base:1680},
+    {t:'MARUTI',   n:'Maruti Suzuki',        s:'Auto',      yf:'MARUTI.NS',   base:10800},
+    {t:'LT',       n:'Larsen & Toubro',      s:'Infra',     yf:'LT.NS',       base:3600},
+    {t:'SUNPHARMA',n:'Sun Pharma',           s:'Pharma',    yf:'SUNPHARMA.NS',base:1720},
+    {t:'HINDUNILVR',n:'HUL',                 s:'FMCG',      yf:'HINDUNILVR.NS',base:2380},
+    {t:'KOTAKBANK',n:'Kotak Bank',           s:'Banking',   yf:'KOTAKBANK.NS',base:1820},
+  ],
+  bank: [
+    {t:'HDFCBANK', n:'HDFC Bank',       s:'Banking', yf:'HDFCBANK.NS',  base:1543},
+    {t:'ICICIBANK',n:'ICICI Bank',       s:'Banking', yf:'ICICIBANK.NS', base:1089},
+    {t:'SBIN',     n:'SBI',             s:'Banking', yf:'SBIN.NS',      base:795},
+    {t:'KOTAKBANK',n:'Kotak Bank',       s:'Banking', yf:'KOTAKBANK.NS', base:1820},
+    {t:'AXISBANK', n:'Axis Bank',        s:'Banking', yf:'AXISBANK.NS',  base:1045},
+    {t:'INDUSINDBK',n:'IndusInd Bank',   s:'Banking', yf:'INDUSINDBK.NS',base:1005},
+    {t:'BANDHANBNK',n:'Bandhan Bank',    s:'Banking', yf:'BANDHANBNK.NS',base:168},
+    {t:'FEDERALBNK',n:'Federal Bank',    s:'Banking', yf:'FEDERALBNK.NS',base:188},
+    {t:'PNB',      n:'Punjab Natl Bank', s:'Banking', yf:'PNB.NS',       base:98},
+    {t:'IDFCFIRSTB',n:'IDFC First Bank', s:'Banking', yf:'IDFCFIRSTB.NS',base:68},
+  ],
+  it: [
+    {t:'TCS',     n:'Tata Consultancy', s:'IT', yf:'TCS.NS',     base:4015},
+    {t:'INFY',    n:'Infosys',           s:'IT', yf:'INFY.NS',    base:1758},
+    {t:'WIPRO',   n:'Wipro',             s:'IT', yf:'WIPRO.NS',   base:462},
+    {t:'HCLTECH', n:'HCL Technologies',  s:'IT', yf:'HCLTECH.NS', base:1680},
+    {t:'TECHM',   n:'Tech Mahindra',     s:'IT', yf:'TECHM.NS',   base:1520},
+    {t:'MPHASIS', n:'Mphasis',           s:'IT', yf:'MPHASIS.NS', base:2800},
+    {t:'LTIM',    n:'LTIMindtree',       s:'IT', yf:'LTIM.NS',    base:5400},
+    {t:'PERSISTENT',n:'Persistent Sys',  s:'IT', yf:'PERSISTENT.NS',base:5200},
+  ]
+};
+
+// ═══════════════════════════════════════════
+// APP STATE
+// ═══════════════════════════════════════════
+let ST = {
+  cash: 500000,
+  holdings: {},
+  orders: [],
+  realised: 0,
+  prices: {},   // live or simulated
+  prevClose: {},
+  changes: {},
+  mode: 'sim',  // 'sim' | 'live'
+  apiKey: '',
+  broker: '',
+  wlCat: 'nse',
+  owTicker: null,
+  owMode: 'buy',
+  ordFilter: 'all',
+  simIntervalId: null,
+  liveIntervalId: null,
+};
+
+// ── Init base prices from universe
+Object.values(UNIVERSE).flat().forEach(s => {
+  if(!ST.prices[s.t]) {
+    ST.prices[s.t] = s.base + (Math.random()-0.5)*s.base*0.02;
+    ST.prevClose[s.t] = s.base;
+    ST.changes[s.t] = ((ST.prices[s.t]-s.base)/s.base)*100;
+  }
+});
+
+// Load saved state
+try {
+  const sv = JSON.parse(localStorage.getItem('paperkite3'));
+  if(sv) { ST.cash=sv.cash; ST.holdings=sv.holdings; ST.orders=sv.orders; ST.realised=sv.realised; ST.mode=sv.mode||'sim'; ST.apiKey=sv.apiKey||''; ST.broker=sv.broker||''; }
+} catch(e) {}
+
+function save() {
+  localStorage.setItem('paperkite3', JSON.stringify({cash:ST.cash,holdings:ST.holdings,orders:ST.orders,realised:ST.realised,mode:ST.mode,apiKey:ST.apiKey,broker:ST.broker}));
+}
+
+// ═══════════════════════════════════════════
+// FORMATTING
+// ═══════════════════════════════════════════
+function inr(n, d=2) {
+  if(isNaN(n)) return '₹—';
+  const a=Math.abs(n);
+  let s = a>=10000000 ? (a/10000000).toFixed(2)+'Cr' : a>=100000 ? (a/100000).toFixed(2)+'L' : a.toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+  return (n<0?'-':'')+'₹'+s;
+}
+
+// ═══════════════════════════════════════════
+// SIMULATION ENGINE — Realistic NSE movement
+// ═══════════════════════════════════════════
+function simTick() {
+  const allStocks = [...new Set(Object.values(UNIVERSE).flat().map(s=>s.t))];
+
+  // Market-wide drift (sector correlation)
+  const mktDrift = (Math.random()-0.498)*0.0008;
+
+  allStocks.forEach(ticker => {
+    const stock = Object.values(UNIVERSE).flat().find(s=>s.t===ticker);
+    if(!stock) return;
+    const p = ST.prices[ticker] || stock.base;
+
+    // Individual stock move + market correlation
+    const stockDrift = (Math.random()-0.498)*0.0015;
+    const totalMove = (mktDrift*0.4 + stockDrift)*p;
+    const newPrice = Math.max(p*0.5, p + totalMove);
+
+    const old = ST.prices[ticker];
+    ST.prices[ticker] = parseFloat(newPrice.toFixed(2));
+    ST.changes[ticker] = ((ST.prices[ticker]-ST.prevClose[ticker])/ST.prevClose[ticker])*100;
+
+    // Flash update in watchlist
+    const priceEl = document.getElementById('wlp-'+ticker);
+    if(priceEl && old !== newPrice) {
+      priceEl.textContent = ST.prices[ticker].toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+      priceEl.className = `wl-price ${ST.changes[ticker]>=0?'up':'down'}`;
+      priceEl.classList.remove('flash-up','flash-down');
+      void priceEl.offsetWidth;
+      priceEl.classList.add(newPrice>old?'flash-up':'flash-down');
+      const chgEl = document.getElementById('wlc-'+ticker);
+      if(chgEl) { chgEl.textContent=(ST.changes[ticker]>=0?'+':'')+Math.abs(ST.changes[ticker]).toFixed(2)+'%'; chgEl.className=`wl-chg ${ST.changes[ticker]>=0?'up':'down'}`; }
+    }
+  });
+
+  // Simulate indices
+  updateSimIndices();
+  updateDashNumbers();
+  renderPositionsTable();
+}
+
+function updateSimIndices() {
+  const nifty = 22500 + (ST.prices['RELIANCE']-2890)*0.3 + (ST.prices['TCS']-4015)*0.15 + (ST.prices['HDFCBANK']-1543)*0.4;
+  const niftyChg = ((nifty-22500)/22500)*100;
+  setIdx('nifty', nifty, niftyChg);
+  setIdx('sensex', nifty*3.295, niftyChg*1.05);
+  setIdx('bank', 48000 + (ST.prices['HDFCBANK']-1543)*5 + (ST.prices['ICICIBANK']-1089)*4, ((ST.prices['HDFCBANK']-1543)/1543)*100);
+}
+
+function setIdx(id, val, chg) {
+  const isUp = chg>=0; const sign=isUp?'+':''; const cls=isUp?'up':'down';
+  const vEl=document.getElementById('t-'+id); const cEl=document.getElementById('tc-'+id);
+  if(vEl) { vEl.textContent=val.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}); vEl.className=cls; }
+  if(cEl) { cEl.textContent=`${sign}${Math.abs(chg).toFixed(2)}%`; cEl.className=cls; }
+}
+
+// ═══════════════════════════════════════════
+// LIVE DATA — Yahoo Finance via CORS proxy
+// ═══════════════════════════════════════════
+async function fetchYF(symbol) {
+  try {
+    const url = encodeURIComponent(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1m&range=1d`);
+    const res = await fetch(`https://api.allorigins.win/get?url=${url}`, {signal:AbortSignal.timeout(7000)});
+    if(!res.ok) return null;
+    const j = await res.json();
+    const d = JSON.parse(j.contents);
+    const m = d?.chart?.result?.[0]?.meta;
+    if(!m?.regularMarketPrice) return null;
+    return { price:m.regularMarketPrice, prev:m.chartPreviousClose||m.regularMarketPrice };
+  } catch { return null; }
+}
+
+async function fetchLivePrices() {
+  const cats = Object.values(UNIVERSE).flat();
+  const uniq = [...new Map(cats.map(s=>[s.t,s])).values()];
+  let fetched=0, failed=0;
+
+  // fetch in chunks of 4 to avoid hammering proxy
+  for(let i=0;i<uniq.length;i+=4) {
+    const chunk = uniq.slice(i,i+4);
+    const results = await Promise.allSettled(chunk.map(s=>fetchYF(s.yf).then(d=>({t:s.t,d}))));
+    results.forEach(r => {
+      if(r.status==='fulfilled' && r.value?.d) {
+        const {t,d} = r.value;
+        const old = ST.prices[t];
+        ST.prices[t] = d.price;
+        ST.prevClose[t] = d.prev;
+        ST.changes[t] = ((d.price-d.prev)/d.prev)*100;
+        fetched++;
+        // flash
+        const el=document.getElementById('wlp-'+t);
+        if(el && old) { el.classList.remove('flash-up','flash-down'); void el.offsetWidth; el.classList.add(d.price>old?'flash-up':'flash-down'); }
+      } else failed++;
+    });
+    await new Promise(r=>setTimeout(r,300));
+  }
+  return {fetched, failed};
+}
+
+// ═══════════════════════════════════════════
+// MODE CONTROL
+// ═══════════════════════════════════════════
+function enableSimMode() {
+  ST.mode = 'sim';
+  save();
+  clearInterval(ST.liveIntervalId);
+  if(!ST.simIntervalId) ST.simIntervalId = setInterval(simTick, 1200);
+  document.getElementById('statusPill').className = 'pill pill-live';
+  document.getElementById('statusText').textContent = 'SIMULATION';
+  document.getElementById('delayPill').textContent = 'REAL-TIME SIM';
+  document.getElementById('delayPill').className = 'pill pill-warn';
+  updateFundDataInfo();
+  showNotif('Simulation Mode Active', 'Prices update every 1.2 seconds with realistic NSE-style movement', 'warn');
+}
+
+async function enableLiveMode() {
+  document.getElementById('statusText').textContent = 'Connecting...';
+  document.getElementById('statusPill').className = 'pill pill-warn';
+
+  const {fetched, failed} = await fetchLivePrices();
+  if(fetched === 0) {
+    showNotif('Live Connection Failed', 'Yahoo Finance proxy not available. Using simulation.', 'err');
+    enableSimMode();
+    return;
+  }
+
+  ST.mode = 'live';
+  save();
+  clearInterval(ST.simIntervalId); ST.simIntervalId = null;
+  clearInterval(ST.liveIntervalId);
+  ST.liveIntervalId = setInterval(async()=>{
+    const r = await fetchLivePrices();
+    renderWL();
+    updateDashNumbers();
+    renderPositionsTable();
+    renderHoldingsTable();
+    const now = new Date();
+    document.getElementById('lastUpd').textContent = `Updated ${now.toLocaleTimeString('en-IN')}`;
+    if(r.failed>0&&r.fetched===0) { enableSimMode(); showNotif('Lost Live Connection','Switched back to simulation','err'); }
+  }, 3*60*1000);
+
+  document.getElementById('statusPill').className = 'pill pill-live';
+  document.getElementById('statusText').textContent = 'YAHOO FINANCE LIVE';
+  document.getElementById('delayPill').textContent = '15-MIN DELAYED';
+  document.getElementById('delayPill').className = 'pill pill-warn';
+  const now = new Date();
+  document.getElementById('lastUpd').textContent = `Updated ${now.toLocaleTimeString('en-IN')}`;
+  renderWL(); updateDashNumbers(); renderPositionsTable(); renderHoldingsTable();
+  showNotif(`Live Data Connected (${fetched} stocks)`, `${failed>0?failed+' stocks failed, using sim prices for those':''}\nAuto-refreshes every 3 minutes`, fetched<3?'warn':'');
+  updateFundDataInfo();
+}
+
+function saveApiKey() {
+  const key = document.getElementById('apiKeyInp').value.trim();
+  const broker = document.getElementById('brokerSel').value;
+  if(!key) { document.getElementById('apiStatus').innerHTML = '<span style="color:var(--down)">Please enter an API key.</span>'; return; }
+  ST.apiKey = key; ST.broker = broker; save();
+  document.getElementById('apiStatus').innerHTML = `<span style="color:var(--up)">✓ ${broker} API key saved! Note: Full broker API integration requires a backend server. Using Yahoo Finance live data for now.</span>`;
+  enableLiveMode();
+}
+
+function updateFundDataInfo() {
+  const el = document.getElementById('fundDataInfo');
+  if(!el) return;
+  if(ST.mode==='sim') {
+    el.innerHTML = `<strong style="color:var(--text)">Mode:</strong> Simulation<br><strong style="color:var(--text)">Updates:</strong> Every 1.2 seconds<br><strong style="color:var(--text)">Accuracy:</strong> Realistic simulation<br><strong style="color:var(--text)">Cost:</strong> Free<br><br><em>Switch to live mode for real prices.</em>`;
+  } else {
+    el.innerHTML = `<strong style="color:var(--text)">Mode:</strong> <span style="color:var(--up)">Live (Yahoo Finance)</span><br><strong style="color:var(--text)">Updates:</strong> Every 3 minutes<br><strong style="color:var(--text)">Delay:</strong> ~15 minutes<br><strong style="color:var(--text)">Cost:</strong> Free<br><br><em>For real-time data, connect Upstox or ICICI Breeze.</em>`;
+  }
+}
+
+// ═══════════════════════════════════════════
+// WATCHLIST
+// ═══════════════════════════════════════════
+let wlCat = 'nse';
+function setWlCat(cat, btn) {
+  wlCat = cat;
+  document.querySelectorAll('.wl-tab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderWL();
+}
+
+function renderWL(filter='') {
+  const list = UNIVERSE[wlCat].filter(s=>!filter||s.t.toLowerCase().includes(filter.toLowerCase())||s.n.toLowerCase().includes(filter.toLowerCase()));
+  const el = document.getElementById('wlEl');
+  el.innerHTML = list.map(s => {
+    const p = ST.prices[s.t]; const chg = ST.changes[s.t]||0; const isUp=chg>=0;
+    return `
+      <div class="wl-item" id="wli-${s.t}" onclick="selWL('${s.t}')">
+        <div class="wl-left">
+          <span class="wl-ticker">${s.t}</span>
+          <span class="wl-sub">NSE · ${s.s}</span>
+        </div>
+        <div class="wl-right">
+          <div class="wl-price ${isUp?'up':'down'}" id="wlp-${s.t}">${p?p.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}):'—'}</div>
+          <div class="wl-chg ${isUp?'up':'down'}" id="wlc-${s.t}">${p?(isUp?'+':'')+Math.abs(chg).toFixed(2)+'%':'—'}</div>
+        </div>
+        <div class="wl-actions">
+          <button class="wab wab-b" onclick="event.stopPropagation();openOW('${s.t}','buy')">B</button>
+          <button class="wab wab-s" onclick="event.stopPropagation();openOW('${s.t}','sell')">S</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function selWL(t) {
+  document.querySelectorAll('.wl-item').forEach(e=>e.classList.remove('active'));
+  const el=document.getElementById('wli-'+t); if(el) el.classList.add('active');
+}
+
+// ═══════════════════════════════════════════
+// ORDER WINDOW
+// ═══════════════════════════════════════════
+function openOW(t, mode='buy') {
+  ST.owTicker=t; ST.owMode=mode;
+  const s=Object.values(UNIVERSE).flat().find(x=>x.t===t)||{n:t,s:'NSE'};
+  const p=ST.prices[t];
+  document.getElementById('owName').textContent=t;
+  document.getElementById('owMeta').textContent=`NSE · ${s.s} · LTP ₹${p?p.toLocaleString('en-IN',{minimumFractionDigits:2}):'—'}`;
+  document.getElementById('owLTP').textContent=`LTP: ₹${p?p.toLocaleString('en-IN',{minimumFractionDigits:2}):'—'}`;
+  document.getElementById('owPrice').value=p?p.toFixed(2):'';
+  document.getElementById('owQty').value=1;
+  switchOW(mode); updOW();
+  document.getElementById('owOverlay').classList.add('open');
+  selWL(t);
+}
+
+function switchOW(m) {
+  ST.owMode=m;
+  document.getElementById('owBuyTab').classList.toggle('active',m==='buy');
+  document.getElementById('owSellTab').classList.toggle('active',m==='sell');
+  const btn=document.getElementById('owBtn');
+  btn.className=`ow-submit ${m}`; btn.textContent=m==='buy'?'Buy':'Sell';
+}
+
+function closeOW() { document.getElementById('owOverlay').classList.remove('open'); }
+
+function updOW() {
+  const qty=parseInt(document.getElementById('owQty').value)||1;
+  const isMkt=document.getElementById('owType').value==='Market';
+  const p=isMkt?(ST.prices[ST.owTicker]||0):(parseFloat(document.getElementById('owPrice').value)||0);
+  const cost=qty*p;
+  document.getElementById('owCost').textContent=inr(cost);
+  document.getElementById('owAvail').textContent=inr(ST.cash);
+  document.getElementById('owAfter').textContent=inr(ST.owMode==='buy'?ST.cash-cost:ST.cash+cost);
+}
+
+function submitOW() {
+  const t=ST.owTicker; if(!t) return;
+  const qty=parseInt(document.getElementById('owQty').value)||1;
+  const mode=ST.owMode;
+  const p=ST.prices[t];
+  if(!p) return showNotif('Price unavailable','Prices still loading',true);
+  const cost=qty*p;
+  if(mode==='buy') {
+    if(cost>ST.cash) return showNotif('Insufficient funds',`Need ${inr(cost)}, have ${inr(ST.cash)}`,'err');
+    ST.cash-=cost;
+    if(!ST.holdings[t]) { const s=Object.values(UNIVERSE).flat().find(x=>x.t===t); ST.holdings[t]={qty:0,avgPrice:0,name:s?.n||t}; }
+    const h=ST.holdings[t]; const nq=h.qty+qty;
+    h.avgPrice=((h.qty*h.avgPrice)+cost)/nq; h.qty=nq;
+    ST.orders.unshift({t,qty,p,mode:'BUY',type:document.getElementById('owType').value,prod:document.getElementById('owProd').value,status:'COMPLETE',time:new Date().toISOString()});
+    showNotif(`✓ BUY ${t}`,`${qty} × ₹${p.toFixed(2)} = ${inr(cost)}`);
+  } else {
+    const h=ST.holdings[t];
+    if(!h||h.qty<qty) return showNotif('Insufficient holdings',`Have ${h?.qty||0} shares`,'err');
+    const pnl=(p-h.avgPrice)*qty;
+    ST.cash+=qty*p; ST.realised+=pnl; h.qty-=qty;
+    if(h.qty===0) delete ST.holdings[t];
+    ST.orders.unshift({t,qty,p,pnl,mode:'SELL',type:document.getElementById('owType').value,prod:document.getElementById('owProd').value,status:'COMPLETE',time:new Date().toISOString()});
+    showNotif(`✓ SELL ${t}`,`P&L: ${pnl>=0?'+':''}${inr(pnl)} | ${qty} × ₹${p.toFixed(2)}`,pnl<0?'err':'');
+  }
+  closeOW(); save(); refreshUI();
+}
+
+// ═══════════════════════════════════════════
+// UI REFRESH
+// ═══════════════════════════════════════════
+function refreshUI() { updateBalances(); updateDashNumbers(); renderOrdersTable(); renderHoldingsTable(); renderPositionsTable(); }
+
+function updateBalances() {
+  const used=Object.values(ST.holdings).reduce((a,h)=>a+h.qty*h.avgPrice,0);
+  let pVal=ST.cash; Object.keys(ST.holdings).forEach(t=>{ pVal+=ST.holdings[t].qty*(ST.prices[t]||ST.holdings[t].avgPrice); });
+  [['navCash',inr(ST.cash,0)],['dEquity',inr(ST.cash,0)],['dUsed',inr(used,0)],['fCash',inr(ST.cash,0)],['fUsed',inr(used,0)],['fPort',inr(pVal,0)]].forEach(([id,v])=>{ const el=document.getElementById(id); if(el)el.textContent=v; });
+  const totalPnl=ST.realised+Object.keys(ST.holdings).reduce((a,t)=>{ const h=ST.holdings[t]; return a+(ST.prices[t]||h.avgPrice-h.avgPrice)*h.qty; },0);
+  const fPnl=document.getElementById('fPnl'); if(fPnl){ fPnl.textContent=(totalPnl>=0?'+':'')+inr(totalPnl); fPnl.style.color=totalPnl>=0?'var(--up)':'var(--down)'; }
+}
+
+function updateDashNumbers() {
+  const ks=Object.keys(ST.holdings); let cv=0,inv=0;
+  ks.forEach(t=>{ const h=ST.holdings[t]; const p=ST.prices[t]||h.avgPrice; cv+=h.qty*p; inv+=h.qty*h.avgPrice; });
+  const unreal=cv-inv; const total=ST.realised+unreal;
+  const pEl=document.getElementById('dPnl'); if(pEl){ pEl.textContent=(total>=0?'+':'')+inr(total); pEl.style.color=total>=0?'var(--up)':'var(--down)'; }
+  [['dReal',(ST.realised>=0?'+':'')+inr(ST.realised)],['dUnreal',(unreal>=0?'+':'')+inr(unreal)],['dTrades',ST.orders.length],['dHoldCount',ks.length],['dCurrVal',inr(cv,0)],['dInv',inr(inv,0)],['hCurrVal',inr(cv,0)],['hInv',inr(inv,0)]].forEach(([id,v])=>{ const el=document.getElementById(id); if(el)el.textContent=v; });
+  const hpnl=cv-inv; const hpct=inv>0?((hpnl/inv)*100).toFixed(2):'0.00';
+  [['hPnl',(hpnl>=0?'+':'')+inr(hpnl),hpnl>=0],['hPct',(hpnl>=0?'+':'')+hpct+'%',hpnl>=0]].forEach(([id,v,isUp])=>{ const el=document.getElementById(id); if(el){el.textContent=v;el.style.color=isUp?'var(--up)':'var(--down)';} });
+  const mini=ks.length===0?`<div style="font-size:12px;color:var(--muted);text-align:center;padding:14px 0;">No holdings yet.</div>`:ks.slice(0,5).map(t=>{const h=ST.holdings[t];const p=ST.prices[t]||h.avgPrice;const pnl=(p-h.avgPrice)*h.qty;return`<div class="hm-row"><span style="font-weight:500;">${t} <span style="font-size:10px;color:var(--muted2);">×${h.qty}</span></span><span class="${pnl>=0?'up':'down'}" style="font-family:'IBM Plex Mono',monospace;font-size:12px;">${pnl>=0?'+':''}${inr(pnl)}</span></div>`;}).join('');
+  const mEl=document.getElementById('dHoldMini'); if(mEl)mEl.innerHTML=mini;
+}
+
+let ordFilter='all';
+function setOrdFilter(f,btn) { ordFilter=f; document.querySelectorAll('.ord-tab').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderOrdersTable(); }
+
+function renderOrdersTable() {
+  const wrap=document.getElementById('ordTableWrap'); if(!wrap)return;
+  const ords=ordFilter==='all'?ST.orders:ST.orders.filter(o=>o.mode.toLowerCase()===ordFilter);
+  const noteEl=document.getElementById('ordDataNote'); if(noteEl)noteEl.textContent=ST.mode==='live'?'Yahoo Finance':'Simulation';
+  if(!ords.length){wrap.innerHTML=`<div class="empty-state"><div class="empty-icon">📋</div>No orders yet.</div>`;return;}
+  const rows=ords.map(o=>{const t=new Date(o.time).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});const pnlStr=o.pnl!==undefined?`<span class="${o.pnl>=0?'up':'down'}">${o.pnl>=0?'+':''}${inr(o.pnl)}</span>`:'—';return`<tr><td><span class="badge badge-${o.mode==='BUY'?'buy':'sell'}">${o.mode}</span></td><td style="font-family:'IBM Plex Sans',sans-serif;font-weight:500;">${o.t}</td><td>${o.qty}</td><td>₹${o.p.toFixed(2)}</td><td>${o.type}</td><td>${o.prod}</td><td>${pnlStr}</td><td><span class="badge badge-done">${o.status}</span></td><td>${t}</td></tr>`;}).join('');
+  wrap.innerHTML=`<table class="data-table"><thead><tr><th>Type</th><th>Stock</th><th>Qty</th><th>Price</th><th>Order</th><th>Product</th><th>P&L</th><th>Status</th><th>Time</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderHoldingsTable() {
+  const wrap=document.getElementById('holdTableWrap'); if(!wrap)return;
+  const noteEl=document.getElementById('holdDataNote'); if(noteEl)noteEl.textContent=ST.mode==='live'?'Yahoo Finance':'Simulation';
+  const ks=Object.keys(ST.holdings);
+  if(!ks.length){wrap.innerHTML=`<div class="empty-state"><div class="empty-icon">🏦</div>No holdings yet.</div>`;return;}
+  const rows=ks.map(t=>{const h=ST.holdings[t];const p=ST.prices[t]||h.avgPrice;const pnl=(p-h.avgPrice)*h.qty;const pct=((p-h.avgPrice)/h.avgPrice*100).toFixed(2);const cls=pnl>=0?'up':'down';const sgn=pnl>=0?'+':'';return`<tr><td style="font-family:'IBM Plex Sans',sans-serif;font-weight:500;">${t}</td><td>${h.qty}</td><td>₹${h.avgPrice.toFixed(2)}</td><td>₹${p.toLocaleString('en-IN',{minimumFractionDigits:2})}</td><td>₹${(h.qty*p).toLocaleString('en-IN',{minimumFractionDigits:0})}</td><td class="${cls}">${sgn}₹${Math.abs(pnl).toFixed(2)}<br><span style="font-size:10px;">${sgn}${pct}%</span></td><td><button class="wab wab-b" style="font-size:11px;" onclick="openOW('${t}','buy')">+Buy</button> <button class="wab wab-s" style="font-size:11px;" onclick="openOW('${t}','sell')">Sell</button></td></tr>`;}).join('');
+  wrap.innerHTML=`<table class="data-table"><thead><tr><th>Stock</th><th>Qty</th><th>Avg Cost</th><th>LTP</th><th>Curr Value</th><th>P&L</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderPositionsTable() {
+  const wrap=document.getElementById('posTableWrap'); if(!wrap)return;
+  const ks=Object.keys(ST.holdings);
+  document.getElementById('posOpen').textContent=ks.length;
+  if(!ks.length){wrap.innerHTML=`<div class="empty-state"><div class="empty-icon">📊</div>No open positions.</div>`;document.getElementById('posPnl').textContent='₹0';return;}
+  let dp=0;
+  const rows=ks.map(t=>{const h=ST.holdings[t];const p=ST.prices[t]||h.avgPrice;const pnl=(p-h.avgPrice)*h.qty;dp+=pnl;const cls=pnl>=0?'up':'down';const sgn=pnl>=0?'+':'';return`<tr><td><span class="badge badge-buy">LONG</span></td><td style="font-family:'IBM Plex Sans',sans-serif;font-weight:500;">${t}</td><td>${h.qty}</td><td>₹${h.avgPrice.toFixed(2)}</td><td>₹${p.toFixed(2)}</td><td class="${cls}">${sgn}₹${pnl.toFixed(2)}</td><td><button class="wab wab-s" style="font-size:11px;" onclick="openOW('${t}','sell')">Exit</button></td></tr>`;}).join('');
+  const dpEl=document.getElementById('posPnl'); if(dpEl){dpEl.textContent=(dp>=0?'+':'')+inr(dp);dpEl.style.color=dp>=0?'var(--up)':'var(--down)';}
+  wrap.innerHTML=`<table class="data-table"><thead><tr><th>Dir.</th><th>Stock</th><th>Qty</th><th>Avg</th><th>LTP</th><th>P&L</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ═══════════════════════════════════════════
+// NAVIGATION
+// ═══════════════════════════════════════════
+function goPage(page, btn) {
+  document.querySelectorAll('.page').forEach(e=>e.classList.remove('active'));
+  document.querySelectorAll('.nav-link').forEach(b=>b.classList.remove('active'));
+  document.getElementById('page-'+page).classList.add('active');
+  btn.classList.add('active');
+  refreshUI();
+}
+
+// ═══════════════════════════════════════════
+// NOTIFICATIONS
+// ═══════════════════════════════════════════
+function showNotif(title, body, type='') {
+  const el=document.createElement('div');
+  el.className=`notif ${type}`;
+  el.innerHTML=`<div class="notif-title">${title}</div><div style="color:var(--muted);font-size:11px;">${body}</div>`;
+  document.getElementById('notifWrap').appendChild(el);
+  setTimeout(()=>el.classList.add('show'),10);
+  setTimeout(()=>{el.classList.remove('show');setTimeout(()=>el.remove(),300);},4500);
+}
+
+// ═══════════════════════════════════════════
+// MARKET STATUS
+// ═══════════════════════════════════════════
+function checkMkt() {
+  const ist=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Kolkata'}));
+  const h=ist.getHours(),m=ist.getMinutes(),d=ist.getDay();
+  const open=d>=1&&d<=5&&(h>9||(h===9&&m>=15))&&(h<15||(h===15&&m<=30));
+  document.getElementById('mktTxt').textContent=open?'● Market Open':'○ Market Closed';
+  document.getElementById('mktTxt').style.color=open?'var(--up)':'var(--muted)';
+}
+
+function addFunds() {
+  const a=prompt('Add paper funds (₹):'); const n=parseInt(a);
+  if(n>0){ST.cash+=n;save();refreshUI();showNotif('Funds added',`₹${n.toLocaleString('en-IN')} added to your account`);}
+}
+
+function doRefresh() {
+  const btn=document.getElementById('refBtn'); btn.disabled=true; btn.textContent='↻ Fetching...';
+  if(ST.mode==='live') {
+    enableLiveMode().finally(()=>{btn.disabled=false;btn.textContent='↻ Refresh';});
+  } else {
+    simTick(); renderWL(); refreshUI();
+    setTimeout(()=>{btn.disabled=false;btn.textContent='↻ Refresh';},500);
+  }
+}
+
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeOW(); });
+
+// ═══════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════
+checkMkt(); setInterval(checkMkt, 60000);
+renderWL(); refreshUI(); updateFundDataInfo();
+
+// Start in sim mode by default, try live if previously set
+if(ST.mode==='live') {
+  enableLiveMode();
+} else {
+  enableSimMode();
+  // Try live data in background
+  setTimeout(async () => {
+    try {
+      const r = await fetchYF('RELIANCE.NS');
+      if(r?.price) {
+        showNotif('Live Data Available!', 'Yahoo Finance is accessible. Click "↻ Refresh" or go to Live Data to switch.', 'warn');
+      }
+    } catch(e) {}
+  }, 3000);
+}
+</script>
+</body>
+</html>
